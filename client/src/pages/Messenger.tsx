@@ -1122,7 +1122,7 @@ export default function Messenger() {
           }}
           className="messenger-sidebar-tabs bg-gray-50"
         >
-          <div className="flex items-center gap-2 shrink-0 border-b border-border/60 bg-background px-3 py-2">
+          <div className="messenger-chrome flex items-center gap-2 shrink-0 border-b border-border/60 bg-background px-3 py-2">
             <Button
               type="button"
               variant="ghost"
@@ -1194,7 +1194,7 @@ export default function Messenger() {
             </div>
           )}
           {isAdmin && (
-          <div className="mt-2 mx-3 md:mt-0 md:mx-0 flex items-center shrink-0 z-10 md:border-b pt-1.5 pb-1 md:pt-0 md:pb-0">
+          <div className="messenger-chrome mt-2 mx-3 md:mt-0 md:mx-0 flex items-center shrink-0 z-10 md:border-b pt-1.5 pb-1 md:pt-0 md:pb-0">
             <div className="flex-1 min-w-0 rounded-2xl md:rounded-none shadow-md md:shadow-none bg-background px-1.5 md:px-0">
               <TabsList className="!grid h-10 w-full grid-cols-4 gap-0 rounded-none border-0 border-b border-border bg-transparent p-0">
                 <TabsTrigger value="patients" className={messengerFolderTabClass}>
@@ -1214,7 +1214,7 @@ export default function Messenger() {
           </div>
           )}
           {!isAdmin && (
-          <div className="mt-2 mx-3 md:mt-0 md:mx-0 flex items-center shrink-0 z-10 md:border-b pt-1.5 pb-1 md:pt-0 md:pb-0">
+          <div className="messenger-chrome mt-2 mx-3 md:mt-0 md:mx-0 flex items-center shrink-0 z-10 md:border-b pt-1.5 pb-1 md:pt-0 md:pb-0">
             <div className="flex-1 min-w-0 rounded-2xl md:rounded-none shadow-md md:shadow-none bg-background px-1.5 md:px-0">
               <TabsList className="!grid h-10 w-full grid-cols-2 gap-0 rounded-none border-0 border-b border-border bg-transparent p-0">
                 <TabsTrigger value="patients" className={messengerFolderTabClass}>

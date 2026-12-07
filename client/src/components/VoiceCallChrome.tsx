@@ -512,7 +512,7 @@ export function VoiceCallChrome() {
 
             <div
               className={cn(
-                "relative z-20 flex items-center justify-between px-2 pt-1",
+                "relative z-30 isolate flex items-center justify-between px-2 pt-1",
                 hasVideoStage && "bg-gradient-to-b from-black/55 to-transparent pb-8"
               )}
             >
@@ -564,7 +564,7 @@ export function VoiceCallChrome() {
 
             <div
               className={cn(
-                "relative z-20 transition-transform duration-300 ease-out",
+                "relative z-30 isolate transition-transform duration-300 ease-out",
                 hasVideoStage && "bg-gradient-to-t from-black/70 to-transparent",
                 hasVideoStage && !controlsRevealed && "pointer-events-none translate-y-full"
               )}

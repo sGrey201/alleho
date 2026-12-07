@@ -728,13 +728,20 @@ html.app-immersive.app-shell-chat {
   --chat-scrim-fade-bottom: 1.25rem;
 }
 
+/* Isolate so the scrim's backdrop-filter cannot paint over controls.
+   WebKit composites a filtered ::before above z-index:1 siblings otherwise. */
+html.app-immersive.app-shell-chat .chat-header-panel,
+html.app-immersive.app-shell-chat .chat-composer-panel {
+  isolation: isolate;
+}
+
 html.app-immersive.app-shell-chat .chat-header-panel::before {
   content: "";
   position: absolute;
   inset-inline: 0;
   top: 0;
   bottom: calc(-1 * var(--chat-scrim-fade));
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   backdrop-filter: blur(var(--chat-scrim-blur)) saturate(1.15);
   -webkit-backdrop-filter: blur(var(--chat-scrim-blur)) saturate(1.15);
@@ -754,7 +761,7 @@ html.app-immersive.app-shell-chat .chat-composer-panel::before {
   inset-inline: 0;
   top: calc(-1 * var(--chat-scrim-fade-bottom));
   bottom: 0;
-  z-index: 0;
+  z-index: -1;
   pointer-events: none;
   backdrop-filter: blur(var(--chat-scrim-blur)) saturate(1.15);
   -webkit-backdrop-filter: blur(var(--chat-scrim-blur)) saturate(1.15);
@@ -768,11 +775,21 @@ html.app-immersive.app-shell-chat .chat-composer-panel::before {
   mask-image: linear-gradient(to top, #000 0%, #000 20%, transparent 100%);
 }
 
-/* Keep the header controls and composer input above their scrim layer. */
+/* Own layer, above the negative-z scrim. translate3d stops WebKit from
+   blurring these controls as part of the scrim's backdrop. */
 html.app-immersive.app-shell-chat .chat-header-panel > *,
 html.app-immersive.app-shell-chat .chat-composer-panel > * {
   position: relative;
   z-index: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Same WebKit promotion: list chrome and the call overlay stay above the scrim. */
+html.app-immersive .messenger-chrome {
+  position: relative;
+  z-index: 5;
+  isolation: isolate;
+  transform: translate3d(0, 0, 0);
 }
 
 /* Dark theme: tint matches the darker wallpaper base. */
@@ -938,6 +955,8 @@ html.app-immersive.app-shell-chat .app-viewport-content {
   left: 0;
   right: 0;
   z-index: 70;
+  isolation: isolate;
+  transform: translateZ(0);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -967,6 +986,8 @@ html.app-immersive.app-shell-chat .app-viewport-content {
   position: fixed;
   inset: 0;
   z-index: 80;
+  isolation: isolate;
+  transform: translateZ(0);
   background: #1e2118;
   color: #fff;
 }
