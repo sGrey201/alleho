@@ -636,8 +636,26 @@ html.app-immersive.app-shell-chat .chat-header-panel {
 
 /* Installed iOS web app: a fixed or sticky bar at the top lets WebKit fill the
    status bar with a solid colour instead of blurring over the controls.
-   Phone width only — desktop keeps the header inside the chat column. */
+   Phone width only — desktop keeps the header inside the chat column.
+   The chat strip is the frosted scrim colour (#a9ca9e), so the system bar
+   continues the blur instead of the wallpaper green or the default white. */
 @media (max-width: 767px) {
+  html.app-immersive.app-shell-chat::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 35;
+    height: max(env(safe-area-inset-top, 0px), 12px);
+    pointer-events: none;
+    background-color: #a9ca9e;
+  }
+
+  .dark html.app-immersive.app-shell-chat::before {
+    background-color: #323e2c;
+  }
+
   html.app-immersive .chat-header-panel {
     position: fixed;
     top: 0;
