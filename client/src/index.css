@@ -746,7 +746,7 @@ html.app-immersive.app-shell-chat.keyboard-open .chat-composer-panel {
 html.app-immersive.app-shell-chat {
   --chat-scrim-rgb: 168, 196, 146; /* light theme, ~ --chat-base #a8c492 */
   --chat-scrim-blur: 20px;
-  --chat-scrim-fade: 6rem; /* white wash reaching from the status bar into the messages */
+  --chat-scrim-fade: 3rem; /* half of the previous 6rem tail; total layer is half as tall */
   --chat-scrim-fade-bottom: 1.25rem;
   --chat-scrim-top: #fcfcfc;
 }
@@ -763,7 +763,8 @@ html.app-immersive.app-shell-chat .chat-header-panel::before {
   position: absolute;
   inset-inline: 0;
   top: 0;
-  bottom: calc(-1 * var(--chat-scrim-fade));
+  bottom: auto;
+  height: calc(50% + var(--chat-scrim-fade));
   z-index: -1;
   pointer-events: none;
   backdrop-filter: blur(42px) saturate(1.35);
@@ -771,12 +772,11 @@ html.app-immersive.app-shell-chat .chat-header-panel::before {
   background: linear-gradient(
     to bottom,
     var(--chat-scrim-top) 0%,
-    var(--chat-scrim-top) 34%,
-    rgba(252, 252, 252, 0.82) 58%,
+    var(--chat-scrim-top) 5%,
     rgba(252, 252, 252, 0) 100%
   );
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 38%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 38%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 5%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 5%, transparent 100%);
 }
 
 html.app-immersive.app-shell-chat .chat-composer-panel::before {
