@@ -21,7 +21,7 @@ export function setThemeColorMeta(color: string) {
   meta.content = color;
 }
 
-/** `black-translucent` lets chat wallpaper show under the iOS status bar (not a white bar). */
+/** Opaque status bar. `black-translucent` lets iOS 26+ paint a blur over the header in an installed web app. */
 export function setAppleStatusBarStyle(style: "default" | "black-translucent") {
   let meta = document.querySelector(APPLE_STATUS_BAR_META) as HTMLMetaElement | null;
   if (!meta) {
@@ -52,13 +52,12 @@ export function useAppShellTheme(variant: AppShellThemeVariant | null) {
       document.documentElement.style.removeProperty(SHELL_BG_VAR);
       document.documentElement.classList.add("app-shell-chat");
       setThemeColorMeta(CHAT_SHELL_THEME_COLOR);
-      setAppleStatusBarStyle("black-translucent");
+      setAppleStatusBarStyle("default");
     } else {
       document.documentElement.style.removeProperty(SHELL_BG_VAR);
       document.documentElement.classList.remove("app-shell-chat");
       setThemeColorMeta(DEFAULT_SHELL_THEME_COLOR);
-      // Keep translucent in immersive messenger; iOS ignores runtime flip back to default.
-      setAppleStatusBarStyle("black-translucent");
+      setAppleStatusBarStyle("default");
     }
 
     return () => {

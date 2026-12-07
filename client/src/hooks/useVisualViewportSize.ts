@@ -26,10 +26,12 @@ function scheduleSheetFieldScroll(target: EventTarget | null) {
  * Two iOS quirks handled here:
  * - Keyboard: visualViewport shrinks, so the app (and the composer pinned to its
  *   bottom) stays above the keyboard instead of leaving a gap after it closes.
- * - Standalone PWA with black-translucent status bar: WebKit reports the layout
- *   viewport as screen height minus the status bar, and iOS paints the uncovered
- *   bottom band with theme-color (gray strip above the home indicator). When no
- *   keyboard is shown we stretch the app to the physical screen height.
+ * - Standalone PWA still installed with the old black-translucent status bar:
+ *   WebKit reports the layout viewport as screen height minus the status bar,
+ *   and iOS paints the uncovered bottom band with theme-color. When that top
+ *   inset is present and no keyboard is shown, stretch the app to the physical
+ *   screen height. A reinstalled app has no top inset; the status bar sits
+ *   above the page, so stretching would make the shell taller than the screen.
  */
 export function useVisualViewportSize(enabled: boolean) {
   useEffect(() => {
@@ -114,7 +116,12 @@ export function useVisualViewportSize(enabled: boolean) {
           height = vvHeight + extraBottom;
         }
       } else if (isStandaloneIOS && isFullscreenPortrait) {
-        height = Math.max(vvHeight, window.screen.height);
+        const sat = parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--sat"),
+        );
+        if (sat > 1) {
+          height = Math.max(vvHeight, window.screen.height);
+        }
       }
 
       // Shrink the shell in place (height only). Applying visualViewport.offsetTop as

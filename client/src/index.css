@@ -10,6 +10,7 @@
   --elevate-1: rgba(0,0,0, .03);
   --elevate-2: rgba(0,0,0, .08);
   --background: 0 0% 99%;
+  --sat: env(safe-area-inset-top, 0px);
   --foreground: 215 25% 17%;
   --border: 210 16% 93%;
   --card: 0 0% 100%;
@@ -631,6 +632,27 @@ html.app-immersive.app-shell-chat .app-viewport-content {
 
 html.app-immersive.app-shell-chat .chat-header-panel {
   padding-top: calc(0.875rem + env(safe-area-inset-top, 0px));
+}
+
+/* Installed iOS web app: a fixed or sticky bar at the top lets WebKit fill the
+   status bar with a solid colour instead of blurring over the controls.
+   Phone width only — desktop keeps the header inside the chat column. */
+@media (max-width: 767px) {
+  html.app-immersive .chat-header-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    width: 100%;
+  }
+
+  html.app-immersive .messenger-sidebar-tabs > .messenger-chrome:first-child {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    transform: none;
+    background-color: hsl(var(--background));
+  }
 }
 
 /* Desktop split view (sidebar + chat): same visual inset as mobile, without safe-area. */
