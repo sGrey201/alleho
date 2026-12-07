@@ -599,6 +599,7 @@ export async function attachCallRecordingToChatMessage(
     messageId,
     content: updated.content ?? null,
     imageUrl: updated.imageUrl ?? null,
+    messageType: updated.messageType,
     editedAt: (updated.editedAt ?? new Date()).toISOString(),
   });
 }

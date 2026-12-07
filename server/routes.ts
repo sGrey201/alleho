@@ -3240,9 +3240,23 @@ ${allUrls.map(url => `  <url>
         currentUser.isAdmin ? undefined : { excludeMessageTypes: ["ai_consilium", "photo_analysis"] }
       );
       const withAuthors = await enrichConversationMessages(messages, currentUserId, sponsorFilter);
-      const nextBefore = withAuthors.length > 0 ? withAuthors[0]!.id : null;
+      const visibleAuthors =
+        conv.type === "patient" && !currentUser.isAdmin
+          ? withAuthors.map((item) => {
+              const replyType = (item.replyTo as { messageType?: string } | null)?.messageType;
+              return {
+                ...item,
+                imageUrl: item.messageType === "call" ? null : item.imageUrl,
+                replyTo:
+                  item.replyTo && replyType === "call"
+                    ? { ...item.replyTo, imageUrl: null }
+                    : item.replyTo,
+              };
+            })
+          : withAuthors;
+      const nextBefore = visibleAuthors.length > 0 ? visibleAuthors[0]!.id : null;
       res.json({
-        items: withAuthors,
+        items: visibleAuthors,
         hasMore,
         nextBefore: hasMore ? nextBefore : null,
       });
@@ -4107,6 +4121,60 @@ ${allUrls.map(url => `  <url>
     } catch (error) {
       console.error("Error deleting conversation message:", error);
       res.status(500).json({ message: "Failed to delete message" });
+    }
+  });
+
+  // Homeopath removes a patient-chat call: the message and every recording object for that call.
+  app.delete("/api/conversations/:id/messages/:messageId/recording", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id, messageId } = req.params;
+      const currentUserId = await getCurrentUserId(req);
+      if (!currentUserId) return res.status(401).json({ message: "Unauthorized" });
+      const currentUser = await storage.getUser(currentUserId);
+      if (!currentUser?.isAdmin) return res.status(403).json({ message: "Forbidden" });
+      const inConv = await storage.isUserInConversation(currentUserId, id);
+      if (!inConv) return res.status(403).json({ message: "Access denied" });
+      const conv = await storage.getConversation(id);
+      if (!conv) return res.status(404).json({ message: "Conversation not found" });
+      if (conv.type !== "patient") {
+        return res.status(400).json({ message: "Call recordings can only be removed in patient chats" });
+      }
+      const existing = await storage.getConversationMessageById(messageId);
+      if (!existing || existing.conversationId !== id) {
+        return res.status(404).json({ message: "Message not found" });
+      }
+      if (existing.messageType !== "call") {
+        return res.status(400).json({ message: "Not a call recording" });
+      }
+      if (existing.deletedAt) return res.json({ ok: true });
+
+      const calls = await storage.getCallsByRecordingMessageIds([messageId]);
+      const callId =
+        calls[0]?.id ??
+        (/^\/objects\/call-recordings\/([^/]+)\//.exec(existing.imageUrl ?? "")?.[1] ?? null);
+      const attachmentSnapshot = {
+        imageUrl: existing.imageUrl,
+        content: existing.content,
+        messageType: existing.messageType,
+      };
+      const updated = await storage.softDeleteConversationMessage(messageId);
+      if (!updated) return res.status(404).json({ message: "Message not found" });
+      await cleanupMessageAttachments(attachmentSnapshot);
+      if (callId) {
+        const { ObjectStorageService } = await getObjectStorageModule();
+        await new ObjectStorageService().deleteObjectsByPrefix(`call-recordings/${callId}/`);
+      }
+      await syncConversationRecentCache(id, currentUserId);
+      const deletedAt = (updated.deletedAt instanceof Date ? updated.deletedAt : new Date()).toISOString();
+      await publishConversationMessageDeleted(id, {
+        conversationId: id,
+        messageId,
+        deletedAt,
+      });
+      res.json({ ok: true, deletedAt });
+    } catch (error) {
+      console.error("Error deleting call recording:", error);
+      res.status(500).json({ message: "Failed to delete call recording" });
     }
   });
 

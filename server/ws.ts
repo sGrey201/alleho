@@ -10,6 +10,48 @@ import { registerConversationBroadcaster, registerDoctorBroadcaster } from "./ws
 
 const HOMEOPATH_ONLY_MESSAGE_TYPES = new Set(["ai_consilium", "photo_analysis"]);
 
+function eventCarriesCallRecording(data: string): boolean {
+  try {
+    const parsed = JSON.parse(data) as {
+      payload?: { messageType?: string; imageUrl?: string | null; replyTo?: { messageType?: string; imageUrl?: string | null } };
+    };
+    const payload = parsed.payload;
+    if (!payload) return false;
+    if (payload.messageType === "call") return true;
+    if (payload.replyTo?.messageType === "call" && payload.replyTo.imageUrl) return true;
+    return typeof payload.imageUrl === "string" && payload.imageUrl.includes("/call-recordings/");
+  } catch {
+    return false;
+  }
+}
+
+function withoutCallRecording(data: string): string {
+  try {
+    const parsed = JSON.parse(data) as {
+      type?: string;
+      payload?: {
+        messageType?: string;
+        imageUrl?: string | null;
+        replyTo?: { messageType?: string; imageUrl?: string | null };
+      };
+    };
+    if (!parsed.payload) return data;
+    const payload = { ...parsed.payload };
+    if (
+      payload.messageType === "call" ||
+      (typeof payload.imageUrl === "string" && payload.imageUrl.includes("/call-recordings/"))
+    ) {
+      payload.imageUrl = null;
+    }
+    if (payload.replyTo?.messageType === "call") {
+      payload.replyTo = { ...payload.replyTo, imageUrl: null };
+    }
+    return JSON.stringify({ ...parsed, payload });
+  } catch {
+    return data;
+  }
+}
+
 function isHomeopathOnlyEvent(parsed: unknown): boolean {
   if (!parsed || typeof parsed !== "object") return false;
   const record = parsed as {
@@ -78,10 +120,23 @@ export function setupWebSocket(
     const channel = CONVERSATION_CHANNEL_PREFIX + conversationId;
     const sockets = conversationChannelToSockets.get(channel);
     if (!sockets || sockets.size === 0) return;
-    Array.from(sockets).forEach((ws) => {
-      if (options?.homeopathOnly && socketIsAdmin.get(ws) !== true) return;
-      if (ws.readyState === 1) ws.send(data);
-    });
+    const targets = Array.from(sockets);
+    const deliver = (stripCallRecording: boolean) => {
+      for (const ws of targets) {
+        if (options?.homeopathOnly && socketIsAdmin.get(ws) !== true) continue;
+        const outgoing =
+          stripCallRecording && socketIsAdmin.get(ws) !== true ? withoutCallRecording(data) : data;
+        if (ws.readyState === 1) ws.send(outgoing);
+      }
+    };
+    if (!eventCarriesCallRecording(data)) {
+      deliver(false);
+      return;
+    }
+    void storage
+      .getConversation(conversationId)
+      .then((conv) => deliver(conv?.type === "patient"))
+      .catch(() => deliver(false));
   }
 
   function sendToDoctor(doctorUserId: string, data: string): void {

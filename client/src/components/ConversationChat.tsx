@@ -627,6 +627,7 @@ export default function ConversationChat({
   const [pendingDelete, setPendingDelete] = useState<{
     message: ConversationMessageWithAuthor;
     code: number;
+    kind: "message" | "call-recording";
   } | null>(null);
   const [deleteCodeInput, setDeleteCodeInput] = useState("");
   const [activePinnedIndex, setActivePinnedIndex] = useState(-1);
@@ -1204,6 +1205,37 @@ export default function ConversationChat({
   const deleteMutation = useMutation({
     mutationFn: async (messageId: string) => {
       await apiRequest("DELETE", `/api/conversations/${conversationId}/messages/${messageId}`);
+    },
+    onSuccess: (_resp, messageId) => {
+      queryClient.setQueryData<ConversationMessagesInfiniteData>(
+        conversationMessagesQueryKey(conversationId),
+        (old) =>
+          updateConversationMessagesList(old, (list) =>
+            list.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    deletedAt: new Date().toISOString(),
+                    content: null,
+                    imageUrl: null,
+                    pinnedAt: null,
+                    pinnedByUserId: null,
+                  }
+                : m
+            )
+          )
+      );
+      setPendingDelete(null);
+      setDeleteCodeInput("");
+    },
+    onError: (err: Error) => {
+      toast({ title: t.error, description: err.message, variant: "destructive" });
+    },
+  });
+
+  const deleteCallRecordingMutation = useMutation({
+    mutationFn: async (messageId: string) => {
+      await apiRequest("DELETE", `/api/conversations/${conversationId}/messages/${messageId}/recording`);
     },
     onSuccess: (_resp, messageId) => {
       queryClient.setQueryData<ConversationMessagesInfiniteData>(
@@ -2555,6 +2587,7 @@ export default function ConversationChat({
                 setPendingDelete({
                   message: msg,
                   code: Math.floor(100 + Math.random() * 900),
+                  kind: "message",
                 });
                 setDeleteCodeInput("");
                 onDone?.();
@@ -3364,23 +3397,27 @@ export default function ConversationChat({
           ) : displayMessages.length > 0 ? (
             displayMessages.map((msg) => {
               const isOwn = msg.authorUserId === user?.id;
-              if (msg.messageType === "call" && !msg.deletedAt) {
+              if (msg.messageType === "call") {
+                if (msg.deletedAt) return null;
                 const durationSec = parseCallMessagePayload(msg.content)?.durationSec ?? 0;
                 const recordingSrc = msg.imageUrl?.split("?")[0]?.toLowerCase() ?? "";
                 const hasMix = recordingSrc.endsWith(".m4a");
+                const hideRecording = isPatientConv && !user?.isAdmin;
+                const showRecording = !hideRecording && hasMix && !!msg.imageUrl;
+                const canDeleteRecording = isPatientConv && !!user?.isAdmin;
                 return (
                   <div
                     key={msg.id}
                     ref={setMessageRef(msg.id)}
                     data-message-id={msg.id}
-                    className="flex justify-center px-6 py-2"
+                    className="flex items-center justify-center gap-2 px-6 py-2"
                     data-testid={`call-log-${msg.id}`}
                   >
                     <div className="w-full max-w-sm rounded-2xl border border-border/60 bg-muted/40 px-3 py-2.5">
                       <p className="text-center text-xs text-muted-foreground">
                         {t.callMessageLabel} · {formatCallDuration(durationSec)}
                       </p>
-                      {hasMix && msg.imageUrl ? (
+                      {showRecording && msg.imageUrl ? (
                         <div className="mt-1.5" data-testid={`call-recording-${msg.id}`}>
                           <VoiceMessagePlayer
                             src={msg.imageUrl}
@@ -3388,12 +3425,30 @@ export default function ConversationChat({
                             isOwn={false}
                           />
                         </div>
-                      ) : (
+                      ) : hideRecording ? null : (
                         <p className="mt-1.5 text-center text-[11px] text-muted-foreground/80">
                           {t.callRecordingPreparing}
                         </p>
                       )}
                     </div>
+                    {canDeleteRecording ? (
+                      <button
+                        type="button"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-destructive"
+                        aria-label={t.messageActionDelete}
+                        data-testid={`button-delete-call-recording-${msg.id}`}
+                        onClick={() => {
+                          setPendingDelete({
+                            message: msg,
+                            code: Math.floor(100 + Math.random() * 900),
+                            kind: "call-recording",
+                          });
+                          setDeleteCodeInput("");
+                        }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    ) : null}
                   </div>
                 );
               }
@@ -4108,7 +4163,8 @@ export default function ConversationChat({
               disabled={
                 !pendingDelete ||
                 deleteCodeInput.trim() !== String(pendingDelete.code) ||
-                deleteMutation.isPending
+                deleteMutation.isPending ||
+                deleteCallRecordingMutation.isPending
               }
               onClick={(e) => {
                 e.preventDefault();
@@ -4118,10 +4174,14 @@ export default function ConversationChat({
                 ) {
                   return;
                 }
+                if (pendingDelete.kind === "call-recording") {
+                  deleteCallRecordingMutation.mutate(pendingDelete.message.id);
+                  return;
+                }
                 deleteMutation.mutate(pendingDelete.message.id);
               }}
             >
-              {deleteMutation.isPending ? (
+              {deleteMutation.isPending || deleteCallRecordingMutation.isPending ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
                 <Check className="mr-2 h-4 w-4" />

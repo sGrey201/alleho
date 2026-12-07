@@ -4,6 +4,8 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Response } from "express";
@@ -409,6 +411,38 @@ export class ObjectStorageService {
       );
     } catch (error) {
       console.error("[objectStorage] deleteObjectByPath failed:", objectPath, error);
+    }
+  }
+
+  /** Deletes every object whose key starts with `prefix` (no leading slash). */
+  async deleteObjectsByPrefix(prefix: string): Promise<void> {
+    const normalized = prefix.replace(/^\/+/, "");
+    if (!normalized) return;
+    let token: string | undefined;
+    try {
+      do {
+        const listed = await this.client.send(
+          new ListObjectsV2Command({
+            Bucket: this.bucket,
+            Prefix: normalized,
+            ContinuationToken: token,
+          })
+        );
+        const keys = (listed.Contents ?? [])
+          .map((item) => item.Key)
+          .filter((key): key is string => !!key);
+        if (keys.length > 0) {
+          await this.client.send(
+            new DeleteObjectsCommand({
+              Bucket: this.bucket,
+              Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
+            })
+          );
+        }
+        token = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+      } while (token);
+    } catch (error) {
+      console.error("[objectStorage] deleteObjectsByPrefix failed:", normalized, error);
     }
   }
 
