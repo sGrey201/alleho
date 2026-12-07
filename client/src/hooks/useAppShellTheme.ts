@@ -3,7 +3,7 @@ import { useEffect } from "react";
 /** Matches `.chat-panel-bg` `--chat-base` (light mode). */
 export const CHAT_SHELL_BACKGROUND = "#a8c492";
 /** Status bar in an open chat. Matches the header scrim so the two read as one band. */
-export const CHAT_SHELL_THEME_COLOR = "#fcfcfc";
+export const CHAT_SHELL_THEME_COLOR = "#e4eadf";
 export const DEFAULT_SHELL_THEME_COLOR = "#fcfcfc";
 /** Matches `index.html` / manifest brand color for non-immersive pages. */
 export const BRAND_THEME_COLOR = "#6B7042";

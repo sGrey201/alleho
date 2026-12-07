@@ -748,7 +748,7 @@ html.app-immersive.app-shell-chat {
   --chat-scrim-blur: 20px;
   --chat-scrim-fade: 3rem; /* half of the previous 6rem tail; total layer is half as tall */
   --chat-scrim-fade-bottom: 1.25rem;
-  --chat-scrim-top: #fcfcfc;
+  --chat-scrim-top: #e4eadf;
 }
 
 /* Isolate so the scrim's backdrop-filter cannot paint over controls.
@@ -767,13 +767,13 @@ html.app-immersive.app-shell-chat .chat-header-panel::before {
   height: calc(50% + var(--chat-scrim-fade));
   z-index: -1;
   pointer-events: none;
-  backdrop-filter: blur(42px) saturate(1.35);
-  -webkit-backdrop-filter: blur(42px) saturate(1.35);
+  backdrop-filter: blur(42px) saturate(1.05);
+  -webkit-backdrop-filter: blur(42px) saturate(1.05);
   background: linear-gradient(
     to bottom,
     var(--chat-scrim-top) 0%,
     var(--chat-scrim-top) 5%,
-    rgba(252, 252, 252, 0) 100%
+    rgba(228, 234, 223, 0) 100%
   );
   -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 5%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 0%, #000 5%, transparent 100%);
