@@ -746,8 +746,9 @@ html.app-immersive.app-shell-chat.keyboard-open .chat-composer-panel {
 html.app-immersive.app-shell-chat {
   --chat-scrim-rgb: 168, 196, 146; /* light theme, ~ --chat-base #a8c492 */
   --chat-scrim-blur: 20px;
-  --chat-scrim-fade: 2.5rem; /* gradient tail reaching into the message area (header) */
+  --chat-scrim-fade: 6rem; /* white wash reaching from the status bar into the messages */
   --chat-scrim-fade-bottom: 1.25rem;
+  --chat-scrim-top: #fcfcfc;
 }
 
 /* Isolate so the scrim's backdrop-filter cannot paint over controls.
@@ -765,28 +766,17 @@ html.app-immersive.app-shell-chat .chat-header-panel::before {
   bottom: calc(-1 * var(--chat-scrim-fade));
   z-index: -1;
   pointer-events: none;
-  /* Stronger than the composer scrim so the wallpaper is gone before it meets the white status bar. */
-  backdrop-filter: blur(40px) saturate(1.02);
-  -webkit-backdrop-filter: blur(40px) saturate(1.02);
+  backdrop-filter: blur(42px) saturate(1.35);
+  -webkit-backdrop-filter: blur(42px) saturate(1.35);
   background: linear-gradient(
     to bottom,
-    #fcfcfc 0,
-    rgba(252, 252, 252, 0.96) 1.15rem,
-    rgba(252, 252, 252, 0.72) 2.4rem,
-    rgba(var(--chat-scrim-rgb), 0.28) 5.25rem,
-    rgba(var(--chat-scrim-rgb), 0) 100%
+    var(--chat-scrim-top) 0%,
+    var(--chat-scrim-top) 34%,
+    rgba(252, 252, 252, 0.82) 58%,
+    rgba(252, 252, 252, 0) 100%
   );
-  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 1.35rem, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0, #000 1.35rem, transparent 100%);
-}
-
-.dark html.app-immersive.app-shell-chat .chat-header-panel::before {
-  background: linear-gradient(
-    to bottom,
-    rgba(var(--chat-scrim-rgb), 0.94) 0,
-    rgba(var(--chat-scrim-rgb), 0.55) 2.4rem,
-    rgba(var(--chat-scrim-rgb), 0) 100%
-  );
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 38%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 38%, transparent 100%);
 }
 
 html.app-immersive.app-shell-chat .chat-composer-panel::before {
