@@ -2,8 +2,7 @@ import { useEffect } from "react";
 
 /** Matches `.chat-panel-bg` `--chat-base` (light mode). */
 export const CHAT_SHELL_BACKGROUND = "#a8c492";
-/** Frosted top of the chat scrim, sampled from the header blur — not the wallpaper base. */
-export const CHAT_SHELL_THEME_COLOR = "#a9ca9e";
+export const CHAT_SHELL_THEME_COLOR = "#a8c492";
 export const DEFAULT_SHELL_THEME_COLOR = "#fcfcfc";
 /** Matches `index.html` / manifest brand color for non-immersive pages. */
 export const BRAND_THEME_COLOR = "#6B7042";
