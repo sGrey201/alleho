@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import JSZip from "jszip";
 import { CONSILIUM_FAILURE_PREFIX, isRetryableConsiliumMessage } from "@shared/messageFormatting";
 import { aiConsiliumRequests, type Conversation, type User } from "@shared/schema";
-import { buildConversationExport, type ConversationExportResult } from "./chatExport";
+import { buildConversationExport, findMissingTranscripts, type ConversationExportResult } from "./chatExport";
 import { db } from "./db";
 import { objectStorageClient } from "./replit_integrations/object_storage/objectStorage";
 import {
@@ -160,6 +160,17 @@ async function runAiConsilium(
   let prompt: string | null = null;
   let model: string | null = null;
   try {
+    const missingTranscripts = await findMissingTranscripts(conversation.id);
+    if (missingTranscripts.length > 0) {
+      const text = missingTranscriptText(missingTranscripts);
+      await fillConsilium(conversation.id, messageId, text);
+      await finishConsiliumLog(logId, {
+        status: "missing_transcripts",
+        response: text,
+        missingTranscripts: missingTranscripts.length,
+      });
+      return;
+    }
     exported = await buildConversationExport(conversation, { includePhotos: false });
     if (!caseHasMaterial(exported)) {
       await saveArchive({
@@ -176,26 +187,6 @@ async function runAiConsilium(
         response: EMPTY_CASE_TEXT,
       });
       await fillConsilium(conversation.id, messageId, EMPTY_CASE_TEXT);
-      return;
-    }
-    if (exported.missingTranscripts > 0) {
-      const text = missingTranscriptText(exported.missingTranscriptMessages);
-      await saveArchive({
-        messageId,
-        conversationId: conversation.id,
-        startedAt,
-        status: "missing_transcripts",
-        missingTranscripts: exported.missingTranscripts,
-        exported,
-        response: text,
-      });
-      await finishConsiliumLog(logId, {
-        status: "missing_transcripts",
-        exported,
-        response: text,
-        missingTranscripts: exported.missingTranscripts,
-      });
-      await fillConsilium(conversation.id, messageId, text);
       return;
     }
     prompt = buildPrompt(exported);

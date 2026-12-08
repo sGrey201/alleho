@@ -1,4 +1,4 @@
-import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import JSZip from "jszip";
 import { objectStorageClient } from "./replit_integrations/object_storage/objectStorage";
 import { storage } from "./storage";
@@ -131,6 +131,14 @@ function callIdFromRecordingPath(objectPath: string | null | undefined): string 
   return match?.[1] ?? null;
 }
 
+/** Package id from voice-messages/<id>/…, including forwards that share the original file. */
+function voicePackageIdFromPath(objectPath: string | null | undefined): string | null {
+  const key = objectKeyFromAppPath(objectPath);
+  if (!key) return null;
+  const match = /^voice-messages\/([^/]+)\//.exec(key);
+  return match?.[1] ?? null;
+}
+
 async function readObjectBytes(key: string): Promise<{ bytes: Uint8Array; contentType: string | null } | null> {
   const bucket = process.env.YC_BUCKET?.trim();
   if (!bucket) return null;
@@ -151,6 +159,63 @@ async function readObjectText(key: string): Promise<string | null> {
   if (!object) return null;
   const text = Buffer.from(object.bytes).toString("utf8").replace(/^\uFEFF/, "").trim();
   return text.length > 0 ? text : null;
+}
+
+function transcriptObjectKey(
+  message: ConversationMessage,
+  callIdByMessageId: Map<string, string>
+): string | null {
+  if (message.messageType === "voice") {
+    const packageId = voicePackageIdFromPath(message.imageUrl) ?? message.id;
+    return `voice-messages/${packageId}/transcript.txt`;
+  }
+  if (message.messageType === "call") {
+    const callId = callIdByMessageId.get(message.id) ?? callIdFromRecordingPath(message.imageUrl);
+    return callId ? `call-recordings/${callId}/transcript.txt` : null;
+  }
+  return null;
+}
+
+async function callIdsByRecordingMessage(messages: ConversationMessage[]): Promise<Map<string, string>> {
+  const callMessages = messages.filter((message) => message.messageType === "call" && !message.deletedAt);
+  const calls = await storage.getCallsByRecordingMessageIds(callMessages.map((message) => message.id));
+  const callIdByMessageId = new Map<string, string>();
+  for (const call of calls) {
+    if (call.recordingMessageId) callIdByMessageId.set(call.recordingMessageId, call.id);
+  }
+  return callIdByMessageId;
+}
+
+async function transcriptObjectReady(key: string): Promise<boolean> {
+  const bucket = process.env.YC_BUCKET?.trim();
+  if (!bucket) return false;
+  try {
+    const res = await objectStorageClient.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+    return (res.ContentLength ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function findMissingTranscripts(conversationId: string): Promise<MissingTranscriptMessage[]> {
+  const messages = await storage.getAllConversationMessages(conversationId);
+  const callIdByMessageId = await callIdsByRecordingMessage(messages);
+  const candidates = messages.filter(
+    (message) => !message.deletedAt && (message.messageType === "voice" || message.messageType === "call")
+  );
+  const checked = await Promise.all(
+    candidates.map(async (message) => {
+      const key = transcriptObjectKey(message, callIdByMessageId);
+      const ready = key ? await transcriptObjectReady(key) : false;
+      return { message, ready };
+    })
+  );
+  return checked
+    .filter((item) => !item.ready)
+    .map((item) => ({
+      id: item.message.id,
+      messageType: item.message.messageType === "call" ? "call" : "voice",
+    }));
 }
 
 function firstLine(text: string, max = 180): string {
@@ -323,23 +388,12 @@ export async function buildConversationExport(
     instances.filter((instance) => instance.messageId).map((instance) => [instance.messageId as string, instance])
   );
 
-  const callMessages = messages.filter((message) => message.messageType === "call" && !message.deletedAt);
-  const calls = await storage.getCallsByRecordingMessageIds(callMessages.map((message) => message.id));
-  const callIdByMessageId = new Map<string, string>();
-  for (const call of calls) {
-    if (call.recordingMessageId) callIdByMessageId.set(call.recordingMessageId, call.id);
-  }
+  const callIdByMessageId = await callIdsByRecordingMessage(messages);
 
   const transcripts = new Map<string, string | null>();
   async function transcriptFor(message: ConversationMessage): Promise<string | null> {
     if (transcripts.has(message.id)) return transcripts.get(message.id) ?? null;
-    let key: string | null = null;
-    if (message.messageType === "voice") {
-      key = `voice-messages/${message.id}/transcript.txt`;
-    } else if (message.messageType === "call") {
-      const callId = callIdByMessageId.get(message.id) ?? callIdFromRecordingPath(message.imageUrl);
-      key = callId ? `call-recordings/${callId}/transcript.txt` : null;
-    }
+    const key = transcriptObjectKey(message, callIdByMessageId);
     const text = key ? await readObjectText(key) : null;
     transcripts.set(message.id, text);
     return text;
