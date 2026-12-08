@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { queryClient } from "@/lib/queryClient";
 import { postConversationSeen } from "@/lib/markConversationSeen";
+import { attachWebSocketHeartbeat } from "@/lib/webSocketHeartbeat";
 import {
   appendConversationMessage,
   conversationMessagesQueryKey,
@@ -211,7 +212,14 @@ export function useConversationWs(
     };
 
     let disposed = false;
+    let stopHeartbeat: (() => void) | null = null;
+    let hasConnectedBefore = false;
     const activeConversationId = conversationId;
+
+    const clearHeartbeat = () => {
+      stopHeartbeat?.();
+      stopHeartbeat = null;
+    };
 
     const connect = () => {
       if (disposed) return;
@@ -225,12 +233,18 @@ export function useConversationWs(
           ws.close();
           return;
         }
+        clearHeartbeat();
+        stopHeartbeat = attachWebSocketHeartbeat(ws);
         ws.send(
           JSON.stringify({
             type: "subscribe_conversation",
             conversationId: activeConversationId,
           })
         );
+        if (hasConnectedBefore) {
+          refetchMessages();
+        }
+        hasConnectedBefore = true;
       };
 
       ws.onmessage = (event) => {
@@ -251,11 +265,14 @@ export function useConversationWs(
               void queryClient.invalidateQueries({ queryKey: messagesKey() });
             } else {
               const key = messagesKey();
-              void queryClient.cancelQueries({ queryKey: key }).then(() => {
-                queryClient.setQueryData<ConversationMessagesInfiniteData>(key, (old) =>
-                  appendConversationMessage(old, payload)
-                );
-              });
+              void queryClient
+                .cancelQueries({ queryKey: key })
+                .catch(() => {})
+                .then(() => {
+                  queryClient.setQueryData<ConversationMessagesInfiniteData>(key, (old) =>
+                    appendConversationMessage(old, payload)
+                  );
+                });
             }
             if (payload.authorUserId !== currentUserIdRef.current) {
               scheduleMarkSeen();
@@ -424,6 +441,7 @@ export function useConversationWs(
       };
 
       ws.onclose = () => {
+        clearHeartbeat();
         if (wsRef.current === ws) wsRef.current = null;
         if (
           !disposed &&
@@ -443,14 +461,26 @@ export function useConversationWs(
 
     const onVisibilityChange = () => {
       if (document.visibilityState !== "visible") return;
-      if (conversationIdRef.current !== activeConversationId) return;
-      refetchMessages();
+      const convId = conversationIdRef.current;
+      if (!convId || convId !== activeConversationId) return;
+      void queryClient
+        .refetchQueries({
+          queryKey: conversationMessagesQueryKey(convId),
+          type: "active",
+        })
+        .then(() => {
+          if (conversationIdRef.current !== convId) return;
+          if (document.visibilityState !== "visible") return;
+          postConversationSeen(convId);
+        })
+        .catch(() => {});
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       disposed = true;
+      clearHeartbeat();
       if (markSeenTimeoutRef.current) {
         clearTimeout(markSeenTimeoutRef.current);
         markSeenTimeoutRef.current = null;

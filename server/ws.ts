@@ -221,12 +221,14 @@ export function setupWebSocket(
           const parsed = JSON.parse(message) as {
             type?: string;
             timestamp?: string;
+            conversationId?: string;
           };
           if (parsed.type !== "doctor_chats_updated") return;
           const data = JSON.stringify({
             type: "doctor_chats_updated",
             payload: {
               timestamp: parsed.timestamp ?? null,
+              ...(parsed.conversationId ? { conversationId: parsed.conversationId } : {}),
             },
           });
           sendToDoctor(doctorUserId, data);
@@ -307,6 +309,10 @@ export function setupWebSocket(
           type: string;
           conversationId?: string;
         };
+        if (data.type === "ping") {
+          if (ws.readyState === 1) ws.send(JSON.stringify({ type: "pong" }));
+          return;
+        }
         if (data.type === "subscribe_conversation" && data.conversationId) {
           const channel = CONVERSATION_CHANNEL_PREFIX + data.conversationId;
           const wasEmpty = !conversationChannelToSockets.has(channel);

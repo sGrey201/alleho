@@ -10,9 +10,11 @@ import { useConversationMessages } from "@/hooks/useConversationMessages";
 import {
   appendConversationMessage,
   conversationMessagesQueryKey,
+  flattenConversationMessages,
   updateConversationMessagesList,
   type ConversationMessagesInfiniteData,
 } from "@/lib/conversationMessagesCache";
+import { conversationHasUnreadInChatList } from "@/lib/doctorChatsRealtime";
 import { liveConversationQueryOptions } from "@/lib/conversationQueryOptions";
 import { useInboxUnreadMessages } from "@/hooks/useInboxUnreadMessages";
 import { ChatBackUnreadBadge } from "@/components/ChatBackUnreadBadge";
@@ -721,6 +723,10 @@ export default function ConversationChat({
   /** Scroll place to restore when this chat is opened again. */
   const pendingReturnAnchorRef = useRef<ChatScrollAnchor | null>(null);
   const renderedConversationIdRef = useRef(conversationId);
+  /** Latest message id already covered by a seen-mark for this open chat. */
+  const markedThroughMessageIdRef = useRef<string | null>(null);
+  /** True after the open-chat refetch settles, so later messages can mark read. */
+  const seenGateOpenRef = useRef(false);
   const chatInputRef = useRef<ChatInputBarHandle | null>(null);
   const videoReplaceInputRef = useRef<HTMLInputElement>(null);
   const replacingVideoMessageRef = useRef<ConversationMessageWithAuthor | null>(null);
@@ -891,8 +897,33 @@ export default function ConversationChat({
   });
 
   useEffect(() => {
+    markedThroughMessageIdRef.current = null;
+    seenGateOpenRef.current = false;
     if (!conversationId || !user?.id) return;
-    postConversationSeen(conversationId);
+    let cancelled = false;
+    const key = conversationMessagesQueryKey(conversationId);
+    const rememberLatest = () => {
+      const latest = flattenConversationMessages(
+        queryClient.getQueryData<ConversationMessagesInfiniteData>(key)
+      ).at(-1);
+      if (latest) markedThroughMessageIdRef.current = latest.id;
+    };
+    void queryClient
+      .refetchQueries({ queryKey: key, type: "active" })
+      .then(() => {
+        if (cancelled) return;
+        seenGateOpenRef.current = true;
+        rememberLatest();
+        postConversationSeen(conversationId);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        seenGateOpenRef.current = true;
+        rememberLatest();
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [conversationId, user?.id]);
 
   const { data: doctorSearchData, isLoading: doctorSearchLoading } = useQuery<SearchResponse>({
@@ -1746,6 +1777,18 @@ export default function ConversationChat({
     return audienceVisible.filter((m) => isClinicalChatMessage(m.messageType));
   }, [sortedMessages, isPatientConv, user?.isAdmin, clinicalMessagesOnly]);
 
+  const newestDisplayedMessage = displayMessages[displayMessages.length - 1];
+
+  useEffect(() => {
+    if (!conversationId || !user?.id || !newestDisplayedMessage) return;
+    if (!seenGateOpenRef.current && markedThroughMessageIdRef.current == null) return;
+    if (markedThroughMessageIdRef.current === newestDisplayedMessage.id) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    markedThroughMessageIdRef.current = newestDisplayedMessage.id;
+    if (newestDisplayedMessage.authorUserId === user.id) return;
+    postConversationSeen(conversationId);
+  }, [conversationId, newestDisplayedMessage, user?.id]);
+
   useEffect(() => {
     if (!clinicalMessagesOnly || !hasNextPage || isFetchingNextPage) return;
     const root = messagesScrollRef.current;
@@ -1765,7 +1808,8 @@ export default function ConversationChat({
     setCanLoadOlderMessages(false);
     pendingAnchorRestoreRef.current = null;
     const messageId = new URLSearchParams(window.location.search).get("messageId");
-    const saved = messageId ? undefined : readChatScrollSnapshot(conversationId);
+    const hasUnread = conversationHasUnreadInChatList(queryClient, conversationId);
+    const saved = messageId || hasUnread ? undefined : readChatScrollSnapshot(conversationId);
     if (saved && !saved.atBottom && saved.anchor) {
       stickToBottomRef.current = false;
       userHasScrolledRef.current = true;
@@ -1814,6 +1858,12 @@ export default function ConversationChat({
       stickToBottomRef.current = isChatScrolledToBottom(root);
     });
   }, [scrollToInlinePayment]);
+
+  useLayoutEffect(() => {
+    if (!stickToBottomRef.current) return;
+    if (pendingReturnAnchorRef.current || pendingAnchorRestoreRef.current) return;
+    pinToBottomIfNeeded();
+  }, [newestDisplayedMessage?.id, pinToBottomIfNeeded]);
 
   const isDeepLinkPending = useCallback(() => {
     const messageId = new URLSearchParams(window.location.search).get("messageId");

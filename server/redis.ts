@@ -48,17 +48,23 @@ export function isRedisAvailable(): boolean {
   return !!REDIS_URL;
 }
 
-export async function publishDoctorChatsUpdated(doctorUserId: string): Promise<void> {
+export async function publishDoctorChatsUpdated(
+  doctorUserId: string,
+  conversationId?: string
+): Promise<void> {
+  const timestamp = new Date().toISOString();
   const envelope = {
     type: "doctor_chats_updated" as const,
     doctorUserId,
-    timestamp: new Date().toISOString(),
+    timestamp,
+    ...(conversationId ? { conversationId } : {}),
   };
   const serialized = JSON.stringify(envelope);
   const clientWire = JSON.stringify({
     type: "doctor_chats_updated",
     payload: {
-      timestamp: envelope.timestamp,
+      timestamp,
+      ...(conversationId ? { conversationId } : {}),
     },
   });
   const c = getClient();

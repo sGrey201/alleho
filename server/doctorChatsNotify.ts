@@ -26,6 +26,6 @@ export async function notifyMessengerConversationActivity(
         if (conv.type === "channel") return true;
         return !!participant.user.isAdmin;
       })
-      .map((participant) => publishDoctorChatsUpdated(participant.userId))
+      .map((participant) => publishDoctorChatsUpdated(participant.userId, conversationId))
   );
 }
