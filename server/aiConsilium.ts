@@ -179,7 +179,7 @@ async function runAiConsilium(
       return;
     }
     if (exported.missingTranscripts > 0) {
-      const text = missingTranscriptText(exported.missingTranscripts);
+      const text = missingTranscriptText(exported.missingTranscriptMessages);
       await saveArchive({
         messageId,
         conversationId: conversation.id,
@@ -280,12 +280,21 @@ function consiliumFailureText(message: string): string {
   return `${FAILURE_TEXT} Техническая ошибка: ${detail}`;
 }
 
-function missingTranscriptText(count: number): string {
+function missingTranscriptText(
+  messages: { id: string; messageType: "voice" | "call" }[]
+): string {
+  const count = messages.length;
   const subject =
     count === 1
       ? "1 голосовое или созвон ещё без транскрипта"
       : `${count} голосовых или созвонов ещё без транскрипта`;
-  return `${subject}. AI консилиум не подготовлен.`;
+  const ids = messages
+    .map((message) => {
+      const kind = message.messageType === "call" ? "созвон" : "голосовое";
+      return `${kind} ID: ${message.id}`;
+    })
+    .join("\n");
+  return `${subject}. AI консилиум не подготовлен.\n${ids}`;
 }
 
 function consiliumInstruction(): string {

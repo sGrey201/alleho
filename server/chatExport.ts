@@ -63,9 +63,15 @@ export type ConversationExportOptions = {
   includePhotos?: boolean;
 };
 
+export type MissingTranscriptMessage = {
+  id: string;
+  messageType: "voice" | "call";
+};
+
 export type ConversationExportResult = {
   zip: Buffer;
   missingTranscripts: number;
+  missingTranscriptMessages: MissingTranscriptMessage[];
   filename: string;
   markdown: string;
   photos: ConversationExportPhoto[];
@@ -346,12 +352,17 @@ export async function buildConversationExport(
   );
 
   const byId = new Map(messages.map((message) => [message.id, message]));
-  let missingTranscripts = 0;
+  const missingTranscriptMessages: MissingTranscriptMessage[] = [];
   for (const message of messages) {
     if (message.deletedAt) continue;
     if (message.messageType !== "voice" && message.messageType !== "call") continue;
-    if (!transcripts.get(message.id)) missingTranscripts += 1;
+    if (transcripts.get(message.id)) continue;
+    missingTranscriptMessages.push({
+      id: message.id,
+      messageType: message.messageType === "call" ? "call" : "voice",
+    });
   }
+  const missingTranscripts = missingTranscriptMessages.length;
 
   function quoteFor(message: ConversationMessage): string {
     if (message.deletedAt) return "Сообщение удалено";
@@ -461,6 +472,7 @@ export async function buildConversationExport(
   return {
     zip: zipBytes,
     missingTranscripts,
+    missingTranscriptMessages,
     filename: `${safeFilename(title)}.zip`,
     markdown,
     photos,
