@@ -72,6 +72,7 @@ export type ConversationExportResult = {
   zip: Buffer;
   missingTranscripts: number;
   missingTranscriptMessages: MissingTranscriptMessage[];
+  hasPrescription: boolean;
   filename: string;
   markdown: string;
   photos: ConversationExportPhoto[];
@@ -523,10 +524,14 @@ export async function buildConversationExport(
   const markdown = blocks.join("\n\n");
   zip.file("chat.md", markdown);
   const zipBytes = await zip.generateAsync({ type: "nodebuffer" });
+  const hasPrescription = messages.some(
+    (message) => !message.deletedAt && message.messageType === "prescription"
+  );
   return {
     zip: zipBytes,
     missingTranscripts,
     missingTranscriptMessages,
+    hasPrescription,
     filename: `${safeFilename(title)}.zip`,
     markdown,
     photos,
