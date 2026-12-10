@@ -20,6 +20,13 @@ import {
   type QuestionnaireNode,
   type QuestionnaireTemplateStructure,
 } from "@shared/questionnaireTypes";
+import {
+  isOmittedChatText,
+  renderExportV2,
+  renderQuestionnaireV2,
+  type SpeechRole,
+  type V2Piece,
+} from "./chatExportV2";
 
 const TRANSCRIPT_PENDING = "Транскрипт ещё не готов";
 const MONTHS_GENITIVE = [
@@ -61,6 +68,8 @@ export type ConversationExportPhoto = {
 export type ConversationExportOptions = {
   excludeMessageTypes?: readonly string[];
   includePhotos?: boolean;
+  /** v2 is the case text. Pass v1 to keep the previous export. */
+  format?: "v1" | "v2";
 };
 
 export type MissingTranscriptMessage = {
@@ -452,10 +461,28 @@ export async function buildConversationExport(
   }
 
   const zip = new JSZip();
-  const blocks: string[] = [];
   const photos: ConversationExportPhoto[] = [];
   const excluded = new Set(options?.excludeMessageTypes ?? []);
   const title = conversation.name?.trim() || "Чат";
+  const hasPrescription = messages.some(
+    (message) => !message.deletedAt && message.messageType === "prescription"
+  );
+
+  if (options?.format !== "v1") {
+    const markdown = await renderV2Markdown();
+    zip.file("chat.md", markdown);
+    return {
+      zip: await zip.generateAsync({ type: "nodebuffer" }),
+      missingTranscripts,
+      missingTranscriptMessages,
+      hasPrescription,
+      filename: `${safeFilename(title)}.zip`,
+      markdown,
+      photos,
+    };
+  }
+
+  const blocks: string[] = [];
   blocks.push(`# ${title}`, "", `Экспорт: ${formatExportDate(new Date())}`, "");
 
   let photoIndex = 0;
@@ -524,9 +551,6 @@ export async function buildConversationExport(
   const markdown = blocks.join("\n\n");
   zip.file("chat.md", markdown);
   const zipBytes = await zip.generateAsync({ type: "nodebuffer" });
-  const hasPrescription = messages.some(
-    (message) => !message.deletedAt && message.messageType === "prescription"
-  );
   return {
     zip: zipBytes,
     missingTranscripts,
@@ -588,6 +612,184 @@ export async function buildConversationExport(
     if (message.messageType === "prescription") return text ? `Назначение\n\n${text}` : "Назначение";
     if (message.messageType === "followup") return text ? `Follow Up\n\n${text}` : "Follow Up";
     return text;
+  }
+
+  async function renderV2Markdown(): Promise<string> {
+    const analyzedPhotoIds = new Set<string>();
+    for (const message of messages) {
+      if (message.deletedAt || excluded.has(message.messageType)) continue;
+      if (message.messageType === "photo_analysis" && message.content?.trim() && message.replyToMessageId) {
+        analyzedPhotoIds.add(message.replyToMessageId);
+      }
+    }
+
+    const pieces: V2Piece[] = [];
+    let photoIndex = 0;
+
+    function exportRole(authorId: string): SpeechRole {
+      if (conversation.patientUserId && authorId === conversation.patientUserId) return "patient";
+      return "homeopath";
+    }
+
+    function citationOf(message: ConversationMessage): string {
+      if (message.deletedAt) return "";
+      if (message.messageType === "voice" || message.messageType === "call") {
+        return transcripts.get(message.id) ?? TRANSCRIPT_PENDING;
+      }
+      if (message.messageType === "file") {
+        const parsed = filePayloadSchema.safeParse(parseJson(message.content));
+        return parsed.success ? `Файл: ${parsed.data.name}` : "Файл";
+      }
+      if (message.messageType === "video") return "Видео";
+      if (message.messageType === "poll") {
+        const parsed = pollPayloadSchema.safeParse(parseJson(message.content));
+        return parsed.success ? parsed.data.question : "Опрос";
+      }
+      if (message.messageType === "questionnaire" || message.messageType === "questionnaire_template") {
+        const parsed = questionnaireMessageContentSchema.safeParse(parseJson(message.content));
+        const template = questionnaireTemplateMessageContentSchema.safeParse(parseJson(message.content));
+        const name = parsed.success
+          ? parsed.data.templateName
+          : template.success
+            ? template.data.templateName
+            : "Анкета";
+        return `Анкета «${name}»`;
+      }
+      if (message.messageType === "ai_consilium") return "AI консилиум";
+      if (message.messageType === "photo_analysis") return "Анализ фото";
+      if (message.messageType === "prescription") return "Назначение";
+      if (message.messageType === "message" && message.imageUrl && !message.content?.trim()) return "Фото";
+      return message.content?.trim() ?? "";
+    }
+
+    async function packPhoto(message: ConversationMessage) {
+      if (options?.includePhotos === false || !message.imageUrl) return;
+      const key = objectKeyFromAppPath(message.imageUrl);
+      const object = key ? await readObjectBytes(key) : null;
+      if (!object) return;
+      photoIndex += 1;
+      const ext = imageExtension(object.bytes, object.contentType);
+      const filename = `photos/${String(photoIndex).padStart(3, "0")}.${ext}`;
+      const photoBytes = Buffer.from(object.bytes);
+      zip.file(filename, photoBytes);
+      photos.push({ filename, bytes: photoBytes, mimeType: mimeTypeForExtension(ext) });
+    }
+
+    for (const message of messages) {
+      if (excluded.has(message.messageType) || message.deletedAt) continue;
+      if (message.messageType === "ai_consilium" && !message.content?.trim()) continue;
+      if (message.messageType === "photo_analysis" && !message.content?.trim()) continue;
+      const at = message.createdAt instanceof Date ? message.createdAt : new Date();
+      const role = exportRole(message.authorUserId);
+      const replyToId = message.replyToMessageId;
+      const target = replyToId ? byId.get(replyToId) : undefined;
+      const quote = target ? citationOf(target) : null;
+      const base = { id: message.id, at, role, replyToId, quote };
+
+      if (
+        (message.messageType === "message" || message.messageType === "followup") &&
+        isOmittedChatText(message.content ?? "")
+      ) {
+        continue;
+      }
+
+      if (message.messageType === "message" && message.imageUrl) {
+        await packPhoto(message);
+        const caption = message.content?.trim() ?? "";
+        if (!caption && analyzedPhotoIds.has(message.id)) continue;
+        pieces.push({
+          ...base,
+          kind: "text",
+          text: caption || "[фото без анализа]",
+        });
+        continue;
+      }
+
+      if (message.messageType === "questionnaire") {
+        const parsed = questionnaireMessageContentSchema.safeParse(parseJson(message.content));
+        const templateName = parsed.success ? parsed.data.templateName : "Анкета";
+        const instance = instanceByMessageId.get(message.id);
+        const structure = instance
+          ? questionnaireTemplateStructureSchema.safeParse(instance.structureSnapshot)
+          : null;
+        const data = instance ? questionnaireInstanceDataSchema.safeParse(instance.data) : null;
+        pieces.push({
+          kind: "questionnaire",
+          id: message.id,
+          at,
+          role,
+          text: renderQuestionnaireV2(
+            templateName,
+            structure?.success ? structure.data : null,
+            data?.success ? data.data : null,
+            at
+          ),
+        });
+        continue;
+      }
+
+      if (message.messageType === "photo_analysis") {
+        pieces.push({ kind: "analysis", id: message.id, at, role, text: message.content ?? "" });
+        continue;
+      }
+      if (message.messageType === "prescription") {
+        pieces.push({ kind: "prescription", id: message.id, at, role, text: message.content ?? "" });
+        continue;
+      }
+      if (message.messageType === "ai_consilium") {
+        pieces.push({ kind: "consilium", id: message.id, at, role, text: message.content ?? "" });
+        continue;
+      }
+      if (message.messageType === "voice") {
+        pieces.push({
+          kind: "voice",
+          id: message.id,
+          at,
+          role,
+          transcript: transcripts.get(message.id) ?? TRANSCRIPT_PENDING,
+        });
+        continue;
+      }
+      if (message.messageType === "call") {
+        const parsed = callPayloadSchema.safeParse(parseJson(message.content));
+        const minutes =
+          parsed.success && Number.isFinite(parsed.data.durationSec)
+            ? Math.floor(parsed.data.durationSec / 60)
+            : null;
+        pieces.push({
+          kind: "call",
+          id: message.id,
+          at,
+          role,
+          minutes,
+          transcript: transcripts.get(message.id) ?? null,
+        });
+        continue;
+      }
+
+      let text = message.content?.trim() ?? "";
+      if (message.messageType === "video") text = "Видео";
+      if (message.messageType === "file") {
+        const parsed = filePayloadSchema.safeParse(parseJson(message.content));
+        text = parsed.success ? `Файл: ${parsed.data.name}` : "Файл";
+      }
+      if (message.messageType === "poll") {
+        const parsed = pollPayloadSchema.safeParse(parseJson(message.content));
+        text = parsed.success
+          ? [`Опрос: ${parsed.data.question}`, ...parsed.data.options.map((option) => `- ${option}`)].join("\n")
+          : "Опрос";
+      }
+      if (message.messageType === "questionnaire_template") {
+        const parsed = questionnaireTemplateMessageContentSchema.safeParse(parseJson(message.content));
+        const name = parsed.success ? parsed.data.templateName : "Анкета";
+        text = `Шаблон анкеты «${name}»`;
+      }
+      if (message.messageType === "followup") text = message.content ?? "";
+      if (!text.trim()) continue;
+      pieces.push({ ...base, kind: "text", text });
+    }
+
+    return renderExportV2(pieces, new Date());
   }
 }
 

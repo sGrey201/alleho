@@ -3293,7 +3293,9 @@ ${allUrls.map(url => `  <url>
         return res.status(400).json({ message: "Export is only available for patient chats" });
       }
 
-      const exported = await buildConversationExport(conv);
+      const exported = await buildConversationExport(conv, {
+        format: req.query.export_format === "v1" ? "v1" : "v2",
+      });
       const encoded = encodeURIComponent(exported.filename);
       res.setHeader("Content-Type", "application/zip");
       res.setHeader("Content-Disposition", `attachment; filename="chat-export.zip"; filename*=UTF-8''${encoded}`);
