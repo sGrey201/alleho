@@ -11,6 +11,7 @@ import {
   publishConversationMessageEdited,
   type ConversationMessageWithAuthor,
 } from "./redis";
+import { runRepertoryConsilium } from "./repertory/pipeline";
 import { storage } from "./storage";
 
 const PRIMARY_PROMPT = `Ты — опытный гомеопат классической школы (Ганеман, Кент, Геринг), глубоко знающий материи медики, репертории и клиническую практику. Гомеопатическое сообщество просит твоё второе мнение по случаю, перед тем как сделать первое назначение. Назначение будет делать ведущий гомеопат; от тебя — какие препараты рассматривать и почему, и какие вопросы помогут выйти на симиллимум. Учитывай информацию из раздела МЕТОДИКА. 
@@ -293,8 +294,9 @@ async function runAiConsilium(
       await fillConsilium(conversation.id, messageId, EMPTY_CASE_TEXT);
       return;
     }
-    prompt = buildPrompt(exported);
-    const answer = await askRegCloud(prompt, exported);
+    const answer = await askConsilium(conversation.id, exported, (next) => {
+      prompt = next;
+    });
     model = answer.model;
     const text = answer.text.trim() || `${FAILURE_TEXT} Модель вернула пустой ответ.`;
     await saveArchive({
@@ -416,6 +418,44 @@ export function buildConsiliumModelRequest(
 
 function buildPrompt(exported: ConversationExportResult): string {
   return buildConsiliumModelRequest(exported.markdown, exported.hasPrescription).content;
+}
+
+function consiliumPipeline(): "classic" | "repertory" {
+  return process.env.CONSILIUM_PIPELINE?.trim().toLowerCase() === "repertory" ? "repertory" : "classic";
+}
+
+async function askConsilium(
+  conversationId: string,
+  exported: ConversationExportResult,
+  rememberPrompt: (prompt: string) => void
+): Promise<ConsiliumCompletion> {
+  if (consiliumPipeline() === "classic") {
+    const prompt = buildPrompt(exported);
+    rememberPrompt(prompt);
+    return askRegCloud(prompt, exported);
+  }
+  let usage: TokenUsage | null = null;
+  let attemptCount = 0;
+  let model = "";
+  let runId = "";
+  let finishReason: string | null = null;
+  let photosSent = exported.photos.length > 0;
+  const result = await runRepertoryConsilium({
+    markdown: exported.markdown,
+    conversationId,
+    complete: async (prompt) => {
+      const answer = await askRegCloud(prompt, exported);
+      model = answer.model;
+      runId = answer.runId;
+      finishReason = answer.finishReason;
+      photosSent = answer.photosSent;
+      attemptCount += answer.attemptCount;
+      usage = addTokenUsage(usage, answer.usage);
+      return answer.text;
+    },
+  });
+  rememberPrompt(result.prompt);
+  return { text: result.text, model, runId, agentId: "", usage, photosSent, attemptCount, finishReason };
 }
 
 export async function buildConsiliumInputArchive(

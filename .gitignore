@@ -8,4 +8,6 @@ vite.config.ts.*
 *.tar.gz
 .env
 .env.prod
+.cache/
+data/glosses/
 certbot-webroot/

@@ -41,7 +41,8 @@ services:
       - livekit
 
   db:
-    image: postgres:15
+    # pgvector нужен таблице search.rubric_embedding
+    image: pgvector/pgvector:pg15
     environment:
       POSTGRES_USER: materiamedica
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

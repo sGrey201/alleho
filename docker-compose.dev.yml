@@ -34,7 +34,8 @@ services:
         condition: service_started
 
   db:
-    image: postgres:15
+    # pgvector нужен таблице search.rubric_embedding
+    image: pgvector/pgvector:pg15
     env_file: .env
     environment:
       POSTGRES_USER: materiamedica
