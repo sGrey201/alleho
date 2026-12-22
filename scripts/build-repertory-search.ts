@@ -11,10 +11,10 @@ import {
   MODERN_REMEDY_ABBREVS,
   OPPOSITES,
   SYNONYM_GROUPS,
-  normalizeToken,
 } from "../server/repertory/dictionaries";
 import { parseRubricPath } from "../server/repertory/features";
 import { EMBEDDING_TABLE_SQL } from "../server/repertory/embeddings";
+import { applyGlosses, ensureGlossColumns, rubricIndexText } from "../server/repertory/glosses";
 import { GOLD_CASES } from "../server/repertory/goldCases";
 
 const { Client } = pg;
@@ -30,6 +30,7 @@ async function main(): Promise<void> {
   await client.connect();
   try {
     await client.query(SCHEMA_SQL);
+    await ensureGlossColumns(client);
     await ensureEmbeddingTable(client);
     const rubrics = await client.query<RubricRow>(
       "SELECT id, mother, fullpath FROM oorep.rubric WHERE abbrev = $1 AND fullpath <> ''",
@@ -88,7 +89,7 @@ async function main(): Promise<void> {
         kind: features.kind,
         segments: features.segments,
         path: row.fullpath,
-        indexText: indexText(row.fullpath),
+        indexText: rubricIndexText(row.fullpath),
       };
     });
 
@@ -124,6 +125,13 @@ async function main(): Promise<void> {
     console.log(
       `search.rubric_ext: ${summary.rows[0]?.n ?? "0"} рубрик publicum, из них modern-only ${summary.rows[0]?.modern_n ?? "0"}`
     );
+    try {
+      const loaded = await applyGlosses(client, ABBREV);
+      console.log(`глоссы: записано ${loaded}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`глоссы не загружены: ${message}`);
+    }
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw error;
@@ -283,19 +291,6 @@ async function ensureEmbeddingTable(client: pg.Client): Promise<void> {
   }
 }
 
-function indexText(path: string): string {
-  const flat = normalizeToken(path.replace(/,/g, " "));
-  const words = new Set(flat.split(" ").filter(Boolean));
-  const extra: string[] = [];
-  for (const group of SYNONYM_GROUPS) {
-    if (!group.some((term) => words.has(term))) continue;
-    for (const term of group) {
-      if (!words.has(term)) extra.push(term);
-    }
-  }
-  return `${flat} ${extra.join(" ")}`.trim();
-}
-
 const SCHEMA_SQL = `
 CREATE SCHEMA IF NOT EXISTS search;
 
@@ -319,6 +314,8 @@ CREATE TABLE IF NOT EXISTS search.rubric_ext (
   path text NOT NULL,
   index_text text NOT NULL,
   fts tsvector,
+  gloss_en text NOT NULL DEFAULT '',
+  gloss_ru text NOT NULL DEFAULT '',
   PRIMARY KEY (abbrev, rubric_id)
 );
 

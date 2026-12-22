@@ -1,11 +1,11 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-/** Multilingual e5-small: Russian queries and English rubric paths share one space. 384 dimensions. */
+/** Multilingual e5-small: Russian queries and rubric text share one space. 384 dimensions. */
 export const EMBED_MODEL = process.env.REPERTORY_EMBED_MODEL?.trim() || "Xenova/multilingual-e5-small";
 export const EMBED_DIMS = 384;
-/** English rubric path. Glosses are not generated yet; a later model name can replace this text. */
-export const EMBED_TEXT_SOURCE = "path";
+/** Path plus English and Russian glosses. Old path-only vectors are rebuilt when this value changes. */
+export const EMBED_TEXT_SOURCE = "path+gloss";
 export const VECTOR_MIN_COSINE = 0.72;
 
 export const EMBEDDING_TABLE_SQL = `
@@ -20,8 +20,9 @@ CREATE TABLE IF NOT EXISTS search.rubric_embedding (
 );
 `;
 
-export function passageText(rubricPath: string): string {
-  return `passage: ${rubricPath}`;
+export function passageText(rubricPath: string, glossEn = "", glossRu = ""): string {
+  const parts = [rubricPath, glossEn.trim(), glossRu.trim()].filter((part) => part.length > 0);
+  return `passage: ${parts.join("\n")}`;
 }
 
 export function queryText(text: string): string {

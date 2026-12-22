@@ -16,6 +16,7 @@
     "import:legacy": "tsx scripts/import-legacy-data.ts",
     "migrate:voice-messages": "tsx scripts/migrate-voice-messages.ts",
     "repertory:build": "tsx scripts/build-repertory-search.ts",
+    "repertory:glosses": "tsx scripts/load-repertory-glosses.ts",
     "repertory:embed": "tsx scripts/embed-repertory.ts"
   },
   "unused_dependencies": {

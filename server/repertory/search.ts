@@ -73,6 +73,7 @@ type Row = {
   side: RubricSide | null;
   time_of_day: string | null;
   segments: string[];
+  gloss_ru: string;
 };
 
 let chapterNames: Set<string> | null = null;
@@ -266,15 +267,23 @@ function symptomQuery(parse: SymptomParse): string {
 }
 
 async function nearestRubrics(vector: number[], parse: SymptomParse): Promise<RubricHit[]> {
-  const result = await pool.query<Row & { cosine: string | number }>(
-    `SELECT ${CANDIDATE_COLUMNS}, 1 - (emb.emb <=> $3::vector) AS cosine
-     FROM search.rubric_embedding emb
-     JOIN search.rubric_ext e ON e.abbrev = emb.abbrev AND e.rubric_id = emb.rubric_id
-     WHERE emb.abbrev = $1 AND emb.model = $2 AND e.n_remedies > 0
-     ORDER BY emb.emb <=> $3::vector
-     LIMIT 30`,
-    [REPERTORY_ABBREV, EMBED_MODEL, vectorLiteral(vector)]
-  );
+  const client = await pool.connect();
+  let result: { rows: Array<Row & { cosine: string | number }> };
+  try {
+    await client.query("SELECT '[0]'::vector");
+    await client.query("SELECT set_config('hnsw.ef_search', '400', false)");
+    result = await client.query<Row & { cosine: string | number }>(
+      `SELECT ${CANDIDATE_COLUMNS}, 1 - (emb.emb <=> $3::vector) AS cosine
+       FROM search.rubric_embedding emb
+       JOIN search.rubric_ext e ON e.abbrev = emb.abbrev AND e.rubric_id = emb.rubric_id
+       WHERE emb.abbrev = $1 AND emb.model = $2 AND e.n_remedies > 0
+       ORDER BY emb.emb <=> $3::vector
+       LIMIT 30`,
+      [REPERTORY_ABBREV, EMBED_MODEL, vectorLiteral(vector)]
+    );
+  } finally {
+    client.release();
+  }
   const hits: RubricHit[] = [];
   for (const row of result.rows) {
     const cosine = Number(row.cosine);
@@ -295,7 +304,7 @@ async function nearestRubrics(vector: number[], parse: SymptomParse): Promise<Ru
       side: row.side,
       reason: `векторное сходство ${cosine.toFixed(2)}`,
       foundBy: ["vector"],
-      gloss: "",
+      gloss: row.gloss_ru ?? "",
     });
   }
   return hits;
@@ -332,7 +341,7 @@ function mergeHits(tagged: Array<{ hit: RubricHit; source: CandidateSource }>): 
   for (const item of tagged) {
     const current = byId.get(item.hit.rubricId);
     if (!current) {
-      byId.set(item.hit.rubricId, { ...item.hit, foundBy: [item.source], gloss: "" });
+      byId.set(item.hit.rubricId, { ...item.hit, foundBy: [item.source], gloss: item.hit.gloss ?? "" });
       continue;
     }
     const foundBy = uniq([...(current.foundBy ?? []), item.source]);
@@ -343,7 +352,7 @@ function mergeHits(tagged: Array<{ hit: RubricHit; source: CandidateSource }>): 
       score: Math.max(current.score, item.hit.score),
       foundBy,
       matchType: foundBy.some((source) => source !== "inverse") && direct ? direct.matchType : "inverse",
-      gloss: "",
+      gloss: better.gloss || current.gloss || item.hit.gloss || "",
     });
   }
   return Array.from(byId.values()).sort((left, right) => right.score - left.score || left.path.length - right.path.length);
@@ -457,7 +466,7 @@ export async function childRubrics(hint: string): Promise<RubricHit[]> {
     side: row.side,
     reason: "подрубрика запрошенной ветки",
     foundBy: ["tree" as const],
-    gloss: "",
+    gloss: row.gloss_ru ?? "",
   }));
 }
 
@@ -515,7 +524,7 @@ function linkedChapters(chapters: string[], headWords: string[]): string[] {
 
 const CANDIDATE_COLUMNS = `e.rubric_id, e.path, e.chapter, e.head_word, e.parent_id,
             e.parent_path, e.n_remedies, e.modern_only,
-            e.modality_dir, e.modality_factor, e.side, e.time_of_day, e.segments`;
+            e.modality_dir, e.modality_factor, e.side, e.time_of_day, e.segments, e.gloss_ru`;
 
 async function fetchCandidates(chapters: string[], heads: string[], tokens: string[]): Promise<Row[]> {
   const patterns = tokens.filter((token) => token.length >= 3 && !SEARCH_NOISE.has(token)).slice(0, 12);
@@ -649,6 +658,7 @@ function rank(
       modalityDir: row.modality_dir,
       side: row.side,
       reason: reasonFor(matchType, qualifierHits, factorHit),
+      gloss: row.gloss_ru ?? "",
     });
   }
   hits.sort((left, right) => right.score - left.score || left.path.length - right.path.length);
