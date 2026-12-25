@@ -35,6 +35,9 @@ services:
       REG_CLOUD_PHOTO_MODEL: ${REG_CLOUD_PHOTO_MODEL:-qwen-3.8-flash-next}
       REG_CLOUD_PHOTO_FALLBACK_MODEL: ${REG_CLOUD_PHOTO_FALLBACK_MODEL:-deepseek-v4.1-flash}
       YANDEX_SMARTCAPTCHA_SECRET: ${YANDEX_SMARTCAPTCHA_SECRET}
+      CONSILIUM_PIPELINE: ${CONSILIUM_PIPELINE:-classic}
+    volumes:
+      - huggingface_cache:/app/.cache/huggingface
     depends_on:
       - db
       - redis
@@ -112,3 +115,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  huggingface_cache:
