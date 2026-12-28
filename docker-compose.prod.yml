@@ -39,24 +39,41 @@ services:
     volumes:
       - huggingface_cache:/app/.cache/huggingface
     depends_on:
-      - db
-      - redis
-      - livekit
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
 
   db:
     # pgvector нужен таблице search.rubric_embedding
     image: pgvector/pgvector:pg15
+    restart: always
     environment:
       POSTGRES_USER: materiamedica
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: materiamedica
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U materiamedica -d materiamedica"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   redis:
     image: redis:7
+    restart: always
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   livekit:
     image: livekit/livekit-server:latest
@@ -75,7 +92,8 @@ services:
       - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
   # Audio recording for private calls. Same LiveKit keys and Redis as the SFU.
   egress:
@@ -94,8 +112,10 @@ services:
         redis:
           address: redis:6379
     depends_on:
-      - redis
-      - livekit
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
 
   nginx:
     image: nginx:alpine
@@ -109,8 +129,10 @@ services:
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - ./certbot-webroot:/var/www/certbot
     depends_on:
-      - app
-      - livekit
+      app:
+        condition: service_started
+      livekit:
+        condition: service_started
 
 volumes:
   postgres_data:
